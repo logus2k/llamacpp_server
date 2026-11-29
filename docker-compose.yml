@@ -41,6 +41,10 @@ services:
       LLAMA_ARG_MODEL: "/models/${MODEL:?set MODEL in .env to your .gguf filename}"
       LLAMA_ARG_N_GPU_LAYERS: "${N_GPU_LAYERS:-99}"
       LLAMA_ARG_CTX_SIZE: "${CTX_SIZE:-4096}"
+      # on: llama.cpp sizes unset arguments to fill the GPU (it cannot measure the MTP draft or mmproj, which then fail to allocate)
+      LLAMA_ARG_FIT: "${FIT:-on}"
+      # Requests served at once; CTX_SIZE is shared among them (2 x 32K: CTX_SIZE=65536, N_PARALLEL=2). Empty: llama.cpp chooses.
+      LLAMA_ARG_N_PARALLEL: "${N_PARALLEL:-}"
       LLAMA_ARG_THREADS: "${THREADS:-4}"
       LLAMA_ARG_HOST: "0.0.0.0"
       LLAMA_ARG_PORT: "${PORT:-8080}"

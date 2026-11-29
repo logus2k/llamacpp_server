@@ -64,6 +64,8 @@ printf '\n'
   -e LLAMA_ARG_MODEL="/models/$model" \
   -e LLAMA_ARG_N_GPU_LAYERS="$N_GPU_LAYERS" \
   -e LLAMA_ARG_CTX_SIZE="$CTX_SIZE" \
+  ${FIT:+-e LLAMA_ARG_FIT="$FIT"} \
+  ${N_PARALLEL:+-e LLAMA_ARG_N_PARALLEL="$N_PARALLEL"} \
   -e LLAMA_ARG_THREADS="$THREADS" \
   -e LLAMA_ARG_HOST="0.0.0.0" \
   -e LLAMA_ARG_PORT="$PORT" \
