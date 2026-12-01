@@ -28,6 +28,7 @@ services:
       # required; mounting only /usr/lib/wsl/lib silently falls back to CPU.
       - /usr/lib/wsl:/usr/lib/wsl:ro
       - ./models:/models:ro
+      - ./scripts/serve.sh:/serve.sh:ro           # what the container runs: the router (default) or one model
 
     ports:
       - "${PORT:-8080}:${PORT:-8080}"
@@ -38,7 +39,24 @@ services:
       ONEAPI_DEVICE_SELECTOR: "level_zero:0"
       # LLAMA_ARG_* rather than flags: a model filename containing spaces
       # would be word-split inside the shell command below.
-      LLAMA_ARG_MODEL: "/models/${MODEL:?set MODEL in .env to your .gguf filename}"
+      # router mode (ROUTER=1, the default; scripts/serve.sh): the model loaded on request (Cortex loads it when an
+      # agent is set to it, unloads it when none is) - its settings from these, written into the router's preset
+      ROUTER: "${ROUTER:-1}"
+      MODEL_ID: "${MODEL_ID:-gemma-4}"          # the name agent_server and Cortex ask for
+      LOAD_ON_STARTUP: "${LOAD_ON_STARTUP:-false}"
+      MODEL: "${MODEL:?set MODEL in .env to your .gguf filename}"
+      MMPROJ: "${MMPROJ:-}"
+      N_GPU_LAYERS: "${N_GPU_LAYERS:-99}"
+      CTX_SIZE: "${CTX_SIZE:-4096}"
+      N_PARALLEL: "${N_PARALLEL:-}"
+      FIT: "${FIT:-on}"
+      THREADS: "${THREADS:-4}"
+      PORT: "${PORT:-8080}"
+      SPEC_TYPE: "${SPEC_TYPE:-none}"
+      SPEC_DRAFT_MODEL: "${SPEC_DRAFT_MODEL:-}"
+      SPEC_DRAFT_NGL: "${SPEC_DRAFT_NGL:-99}"
+      # ROUTER=0: one llama-server with the model loaded at start, from these (scripts/serve.sh clears them otherwise)
+      LLAMA_ARG_MODEL: "/models/${MODEL}"
       LLAMA_ARG_N_GPU_LAYERS: "${N_GPU_LAYERS:-99}"
       LLAMA_ARG_CTX_SIZE: "${CTX_SIZE:-4096}"
       # on: llama.cpp sizes unset arguments to fill the GPU (it cannot measure the MTP draft or mmproj, which then fail to allocate)
@@ -56,14 +74,9 @@ services:
       # Vision projector; empty means text-only.
       LLAMA_ARG_MMPROJ: "${MMPROJ:+/models/${MMPROJ}}"
 
-    entrypoint: ["/bin/bash", "-c"]
-
-    # $$ escapes compose interpolation, so the image's own (long) oneAPI
-    # LD_LIBRARY_PATH is preserved and merely prefixed.
-    command:
-      - >
-        export LD_LIBRARY_PATH=/usr/lib/wsl/lib:$$LD_LIBRARY_PATH;
-        exec /app/llama-server
+    # scripts/serve.sh prefixes the image's own (long) oneAPI LD_LIBRARY_PATH with /usr/lib/wsl/lib, then starts the
+    # router (ROUTER=1) or the one model (ROUTER=0)
+    entrypoint: ["/bin/bash", "/serve.sh"]
 
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:${PORT:-8080}/health || exit 1"]

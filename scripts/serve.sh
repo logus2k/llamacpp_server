@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# What the container runs (docker-compose.yml). Settings come from .env through the environment, as before.
+#
+# ROUTER=1 (the default): llama.cpp's router mode. The router listens on PORT and loads the model on request -
+# POST /models/load {"model": MODEL_ID}, POST /models/unload, GET /models for its status; a chat request for an
+# unloaded model loads it first (autoload). Nothing is loaded at start (LOAD_ON_STARTUP=false): Cortex loads it when an
+# agent is set to the local model and unloads it when none is (CORTEX_LOCAL_MODEL_ON_DEMAND, Cortex register #739), so
+# the GPU's share of memory is free while every agent answers through Claude.
+# ROUTER=0: one llama-server with the model loaded at start (the previous behaviour; LLAMA_ARG_* as docker-compose.yml sets).
+set -euo pipefail
+export LD_LIBRARY_PATH="/usr/lib/wsl/lib:${LD_LIBRARY_PATH:-}"
+
+if [[ "${ROUTER:-1}" == "0" ]]; then
+  exec /app/llama-server
+fi
+
+# Router mode: the model's settings go into the preset; every LLAMA_ARG_* is cleared, since the router passes its
+# environment to the model's own process (an inherited port 8080 would clash with the router's).
+for v in $(env | sed -n 's/^\(LLAMA_ARG_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
+P=/tmp/models.ini
+{
+  echo "version = 1"
+  echo "[${MODEL_ID:-gemma-4}]"
+  echo "model = /models/${MODEL:?set MODEL in .env to your .gguf filename}"
+  [[ -n "${MMPROJ:-}" ]] && echo "mmproj = /models/${MMPROJ}"
+  echo "n-gpu-layers = ${N_GPU_LAYERS:-99}"
+  echo "ctx-size = ${CTX_SIZE:-4096}"
+  [[ -n "${N_PARALLEL:-}" ]] && echo "parallel = ${N_PARALLEL}"
+  echo "fit = ${FIT:-on}"
+  echo "threads = ${THREADS:-4}"
+  if [[ -n "${SPEC_DRAFT_MODEL:-}" && "${SPEC_TYPE:-none}" != "none" ]]; then
+    echo "spec-type = ${SPEC_TYPE}"
+    echo "spec-draft-model = /models/${SPEC_DRAFT_MODEL}"
+    echo "n-gpu-layers-draft = ${SPEC_DRAFT_NGL:-99}"
+  fi
+  echo "load-on-startup = ${LOAD_ON_STARTUP:-false}"
+} > "$P"
+echo "router preset ($P):"; sed 's/^/  /' "$P"
+exec /app/llama-server --models-preset "$P" --models-max 1 --host 0.0.0.0 --port "${PORT:-8080}"

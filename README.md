@@ -80,6 +80,24 @@ scripts/
   show_response.py    helper: formats the reply and timings
 ```
 
+## Router mode: the model loaded on request (the default with docker compose)
+
+`docker compose up -d` starts llama.cpp's **router** (`scripts/serve.sh`, `ROUTER=1`): it listens on `PORT` with
+**nothing loaded**, and loads the model on request. The model's settings are this `.env`'s (`MODEL`, `MMPROJ`,
+`CTX_SIZE`, `N_PARALLEL`, the draft model…), written into the router's preset under the name `MODEL_ID` (`gemma-4`,
+what agent_server and Cortex ask for).
+
+| Request | What |
+| --- | --- |
+| `POST /models/load {"model": "gemma-4"}` | load it (179 s from a cold disk on the Arc, ~25 s with its files in the cache; 5.3 GB of the GPU's share with 16K context) |
+| `POST /models/unload {"model": "gemma-4"}` | unload it: the GPU memory comes back (7.6 -> 2.3 GB measured) |
+| `GET /models` | its state: `loaded`, `loading`, `unloaded` |
+| a chat request for it while unloaded | it is loaded first (autoload), the request waits |
+
+Cortex (`CORTEX_LOCAL_MODEL_ON_DEMAND=1`, its `deploy/gpu/none.yml`) loads it when an agent is set to the local model
+in Settings › Agents and unloads it when none is. `LOAD_ON_STARTUP=true` loads it at start anyway; `ROUTER=0` is the
+previous behaviour, one `llama-server` with the model loaded at start (`start.sh` starts that one).
+
 ## Configuration
 
 Edit `.env`. The defaults suit this laptop.
