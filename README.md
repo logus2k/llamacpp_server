@@ -98,6 +98,16 @@ Cortex (`CORTEX_LOCAL_MODEL_ON_DEMAND=1`, its `deploy/gpu/none.yml`) loads it wh
 in Settings › Agents and unloads it when none is. `LOAD_ON_STARTUP=true` loads it at start anyway; `ROUTER=0` is the
 previous behaviour, one `llama-server` with the model loaded at start (`start.sh` starts that one).
 
+Memory and load time on the Arc (measured 2026-12-01):
+
+- The model files are dropped from the page cache once the model is loaded and once it is unloaded (`serve.sh`). The
+  GPU's copy is in the system's memory already, so the cached file was a second copy: 4.8 GB while loaded, 5.0 GB
+  after unloading. With the drop: 2.3 GB while loaded (the part Gemma E4B runs on the CPU, read in place) and 32 MB
+  after unloading; load time and answer speed unchanged. `LOAD_MODE=dio` (direct I/O) does not work here: its reads
+  into the GPU's buffers fail (EFAULT) and fall back to slow buffered ones.
+- Intel's compiled GPU kernels are kept in the `neo_cache` volume. Inside the container they went with every restart,
+  and the first load after one took ~170 s; with the volume, 13-15 s.
+
 ## Configuration
 
 Edit `.env`. The defaults suit this laptop.

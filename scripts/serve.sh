@@ -28,6 +28,7 @@ P=/tmp/models.ini
   [[ -n "${N_PARALLEL:-}" ]] && echo "parallel = ${N_PARALLEL}"
   echo "fit = ${FIT:-on}"
   echo "threads = ${THREADS:-4}"
+  echo "load-mode = ${LOAD_MODE:-auto}"
   if [[ -n "${SPEC_DRAFT_MODEL:-}" && "${SPEC_TYPE:-none}" != "none" ]]; then
     echo "spec-type = ${SPEC_TYPE}"
     echo "spec-draft-model = /models/${SPEC_DRAFT_MODEL}"
@@ -36,4 +37,27 @@ P=/tmp/models.ini
   echo "load-on-startup = ${LOAD_ON_STARTUP:-false}"
 } > "$P"
 echo "router preset ($P):"; sed 's/^/  /' "$P"
+
+# The model files dropped from the page cache once the model is loaded, and again once unloaded. On the Arc the GPU's
+# copy of the weights is in the system's memory already; the file's pages stayed cached beside it - 4.8 GB while
+# loaded, 5.0 GB after unloading - and Windows counts them as WSL's. Measured 2026-12-01 with this: loaded 2.3 GB (the
+# part the model runs on the CPU, Gemma E4B's per-layer embeddings, mapped and read in place: not a copy, not
+# droppable), unloaded 32 MB; load time unchanged (15 s with the file's pages evicted, as with them cached); answers as
+# fast (40-44 t/s). Direct I/O (LOAD_MODE=dio) cannot do it here: its reads into the GPU's buffers fail (EFAULT, "Bad
+# address") and fall back to buffered ones, 163 s a load. LOAD_MODE=none (plain reads) caches the file all the same.
+# The router's state read with bash's /dev/tcp (the image has no curl).
+evict() { local f; for f in /models/*.gguf; do dd if="$f" iflag=nocache count=0 status=none || true; done; }
+evict_watch() {
+  local last="" s
+  while sleep 2; do
+    s=$({ exec 3<>"/dev/tcp/127.0.0.1/${PORT:-8080}" && printf 'GET /models HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 \
+          && cat <&3; } 2>/dev/null | grep -o '"value":"[a-z]*"' | head -1 | cut -d'"' -f4) || true
+    if [[ -n "$s" && "$s" != "$last" && ( "$s" == loaded || "$s" == unloaded ) ]]; then
+      evict
+      echo "serve.sh: model $s - its files dropped from the page cache"
+    fi
+    [[ -n "$s" ]] && last=$s
+  done
+}
+evict_watch &
 exec /app/llama-server --models-preset "$P" --models-max 1 --host 0.0.0.0 --port "${PORT:-8080}"

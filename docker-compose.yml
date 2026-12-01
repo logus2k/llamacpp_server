@@ -29,6 +29,9 @@ services:
       - /usr/lib/wsl:/usr/lib/wsl:ro
       - ./models:/models:ro
       - ./scripts/serve.sh:/serve.sh:ro           # what the container runs: the router (default) or one model
+      # Intel's compiled GPU kernels (the compute runtime's cache): inside the container they went with every restart,
+      # and the first load after one took ~170 s instead of 15 s (measured 2026-12-01)
+      - neo_cache:/root/.cache/neo_compiler_cache
 
     ports:
       - "${PORT:-8080}:${PORT:-8080}"
@@ -51,6 +54,10 @@ services:
       N_PARALLEL: "${N_PARALLEL:-}"
       FIT: "${FIT:-on}"
       THREADS: "${THREADS:-4}"
+      # how the model file is read (llama-server --load-mode): auto = memory-mapped; dio = direct I/O, past the page
+      # cache - on a GPU that shares the system's memory (the Arc) the file's pages otherwise stay cached beside the
+      # GPU's own copy while it is loaded, and after it is unloaded (.env)
+      LOAD_MODE: "${LOAD_MODE:-auto}"
       PORT: "${PORT:-8080}"
       SPEC_TYPE: "${SPEC_TYPE:-none}"
       SPEC_DRAFT_MODEL: "${SPEC_DRAFT_MODEL:-}"
@@ -84,3 +91,6 @@ services:
       timeout: 5s
       retries: 30
       start_period: 120s
+
+volumes:
+  neo_cache:
